@@ -1,0 +1,73 @@
+name: UX59.40 Isolated PostgreSQL API Load
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-db-api-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wordsky_qa
+          POSTGRES_PASSWORD: qa_only
+          POSTGRES_DB: wordsky_ux59_40
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wordsky_qa -d wordsky_ux59_40"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://wordsky_qa:qa_only@127.0.0.1:5432/wordsky_ux59_40
+      PORT: '32196'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Validate localhost-only benchmark and its regression tests
+        run: |
+          node --check lib/ux59-40-db-api-load.js
+          node --check scripts/ux59-40-local-db-api-load.mjs
+          node --test tests/ux59-40-db-api-load.test.js
+      - name: Create disposable PostgreSQL fixture (four topics, 800 fake words)
+        run: |
+          node --input-type=module -e "
+            import pg from 'pg';
+            import fs from 'node:fs';
+            import {validateFixtureDatabase} from './lib/ux59-40-db-api-load.js';
+            const url=validateFixtureDatabase(process.env.DATABASE_URL);
+            const client=new pg.Client({connectionString:url,ssl:false});
+            await client.connect();
+            try{
+              await client.query(fs.readFileSync('scripts/ux59-40-postgres-fixture.sql','utf8'));
+              const r=await client.query('SELECT count(*)::int AS n FROM ws_words');
+              if(r.rows[0].n!==800)throw Error('QA fixture cardinality mismatch');
+            }finally{await client.end();}
+          "
+      - name: Bounded API load against local WordSky server and isolated PostgreSQL
+        run: |
+          set -euo pipefail
+          node scripts/local-server.js >"$RUNNER_TEMP/ux59-40-local-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:32196/api/topics -o /dev/null 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS --max-time 2 http://127.0.0.1:32196/api/topics -o /dev/null
+          node scripts/ux59-40-local-db-api-load.mjs
