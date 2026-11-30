@@ -1,0 +1,3 @@
+interface:
+  display_name: "WordSky GitHub Release"
+  short_description: "Inspect WordSky PRs, Actions logs, release gates, and production verification."
