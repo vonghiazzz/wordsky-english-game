@@ -1,0 +1,73 @@
+name: UX59.42 Isolated PostgreSQL Overload Recovery
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qa-postgres-overload-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wordsky_qa
+          POSTGRES_PASSWORD: qa_only
+          POSTGRES_DB: wordsky_ux59_40
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wordsky_qa -d wordsky_ux59_40"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://wordsky_qa:qa_only@127.0.0.1:5432/wordsky_ux59_40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Validate overload/recovery safety and syntax
+        run: |
+          node --check lib/ux59-42-overload-recovery.js
+          node --check scripts/ux59-42-overload-server.mjs
+          node --check scripts/ux59-42-run-overload-recovery.mjs
+          node --test tests/ux59-42-overload-recovery.test.js
+      - name: Seed disposable PostgreSQL fixture
+        run: |
+          node --input-type=module -e "
+            import pg from 'pg';
+            import fs from 'node:fs';
+            import {validateFixtureDatabase} from './lib/ux59-40-db-api-load.js';
+            const url=validateFixtureDatabase(process.env.DATABASE_URL);
+            const client=new pg.Client({connectionString:url,ssl:false});
+            await client.connect();
+            try{
+              await client.query(fs.readFileSync('scripts/ux59-40-postgres-fixture.sql','utf8'));
+              const q=await client.query('SELECT count(*)::int AS n FROM ws_words');
+              if(q.rows[0].n!==800)throw Error('Invalid isolated fixture');
+            }finally{await client.end();}
+          "
+      - name: Saturate bounded pool, observe fail-fast timeout, then prove recovery
+        run: |
+          set -euo pipefail
+          node scripts/ux59-42-overload-server.mjs >"$RUNNER_TEMP/ux59-42-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:32198/__qa/metrics -o /dev/null 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS --max-time 2 http://127.0.0.1:32198/__qa/metrics -o /dev/null
+          node scripts/ux59-42-run-overload-recovery.mjs
