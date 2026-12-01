@@ -33,3 +33,25 @@ Goals:
 
 ## Next candidate
 UX59.45: compact release-evidence summary generated from GitHub checks/logs so "plan tới đâu" can be answered from one artifact plus live state.
+
+## UX59.45 — Compact release-evidence summary
+Status: IN PROGRESS
+
+Goals:
+1. Generate a compact release-evidence summary from explicit release inputs.
+2. Keep the summary focused on production SHA, PR, CI, Vercel, post-deploy smoke and blocker.
+3. Add CI coverage so the summary format cannot silently regress.
+4. Keep GitHub live state as source of truth; this summary is evidence presentation, not an invented release state.
+
+Current baseline:
+- UX59.44 merged as PR #224.
+- Production/main merge SHA: `7fdec226e6325d130f34c8b7a0d96413ffa2fae8`.
+- Vercel: PASS.
+- WordSky Post-Deploy HTTP Smoke: PASS.
+- Open PRs at UX59.45 start: none.
+
+Success criteria:
+- `scripts/release-evidence.mjs` exists.
+- `tests/ux59-45-release-evidence.test.js` passes.
+- Dedicated GitHub Actions workflow runs on pull requests to `main`.
+- Existing release skill and GitHub plugin configuration remain unchanged.
