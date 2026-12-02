@@ -5,7 +5,7 @@
 - Repo-local release skill: `.agents/skills/wordsky-github-release`
 - Official GitHub plugin: `github@wordsky-local`
 - Production verification rule: exact-SHA Vercel READY + release smoke + runtime error scan
-- Load/pressure benchmarks remain isolated; production receives read-only smoke checks only
+- Load/pressure benchmarks remain isolated; production receives read-only smoke checks only, including the normal 8/8 read-only smoke contract.
 
 ## UX59.44 — Official GitHub plugin + release plan/log observability
 Status: DONE
@@ -14,7 +14,8 @@ Completed:
 - PR #224 merged.
 - GitHub plugin is pinned and enabled repo-locally.
 - WordSky release skill remains the release workflow source.
-- GitHub Actions runs, jobs and logs can be inspected directly.
+- GitHub Actions checks and logs can be inspected directly, including workflow runs, jobs and failing steps.
+- GitHub itself does not invent a durable plan; long-lived product and engineering intent stays in this file, issues, or PR descriptions.
 - Production for PR #224 was verified on `7fdec226e6325d130f34c8b7a0d96413ffa2fae8`.
 
 ## UX59.45 — Compact release-evidence summary
